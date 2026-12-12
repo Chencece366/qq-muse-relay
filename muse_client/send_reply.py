@@ -69,6 +69,22 @@ def build_reply(burst, bubbles):
     return rc.validate_outbox(reply)
 
 
+def build_proactive(user_openid, bubbles, idempotency_key):
+    """Build an outbox file for one proactive QQ message (no msg_id):
+    the front sends it only with QQ_PROACTIVE=1 and only to an
+    allowlisted openid. The key must be unique per intended message —
+    re-pushing the same key targets the same outbox file name."""
+    return rc.validate_outbox({
+        "version": rc.FORMAT_VERSION,
+        "channel": "qq",
+        "idempotency_key": idempotency_key,
+        "proactive": True,
+        "reply": {"target": "user", "user_openid": user_openid},
+        "bubbles": bubbles,
+        "created_at": rc.now_iso(),
+    })
+
+
 def build_bubbles(remote, text, markdown=False, images=(), videos=(),
                   files=()):
     """Text bubble first, then media bubbles. With a remote (QQ), local

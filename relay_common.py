@@ -170,6 +170,17 @@ def validate_outbox(reply):
         raise ValueError(f"unknown channel: {reply['channel']!r}")
     if not reply["idempotency_key"]:
         raise ValueError("reply idempotency_key must be non-empty")
+    if "proactive" in reply and not isinstance(reply["proactive"], bool):
+        raise ValueError("reply proactive must be a boolean")
+    if reply.get("proactive"):
+        # Proactive = no msg_id to answer; the front re-checks its own
+        # enable switch + recipient allowlist before sending.
+        rb = reply["reply"]
+        if not isinstance(rb, dict) or rb.get("target") != "user" or \
+                not rb.get("user_openid"):
+            raise ValueError(
+                "proactive reply needs reply.target='user' and "
+                "reply.user_openid")
     bubbles = reply["bubbles"]
     if not isinstance(bubbles, list) or not bubbles:
         raise ValueError("reply bubbles must be a non-empty list")

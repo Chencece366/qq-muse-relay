@@ -103,6 +103,9 @@ class SshRunner:
                 # default (~/.ssh/known_hosts) can be the wrong file.
                 # Defaults to the key's directory.
                 "-o", f"UserKnownHostsFile={self.known_hosts}"]
+        proxy = os.environ.get("RELAY_PROXY_COMMAND", "")
+        if proxy:
+            argv += ["-o", f"ProxyCommand={proxy}"]
         if self.control:
             argv += CONTROL_OPTS
         argv += [f"{self.user}@{self.host}", remote_cmd]

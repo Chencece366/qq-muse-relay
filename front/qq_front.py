@@ -37,6 +37,11 @@ Flow (official bot API, WebSocket mode):
      window / exhausted budget is a terminal failure, filed to
      outbox/failed/, never retried blindly and never silently upgraded
      to a proactive message (different permission + quota).
+     Proactive messages exist only as an explicit opt-in: an outbox
+     file with "proactive": true is sent WITHOUT msg_id/msg_seq (no
+     window, no reply budget) but only when QQ_PROACTIVE=1 (env or
+     qq-bot.env), only to a C2C user, and only to an openid in
+     QQ_ALLOWED_OPENIDS. Anything else is a terminal failure.
   7. Liveness: gateway and outbox run in worker threads that report
      progress; the main thread pings the systemd watchdog
      (WATCHDOG=1) and exits (-> Restart=on-failure) when a thread dies
@@ -126,6 +131,9 @@ OUTBOX_MEDIA_KEEP_DAYS = float(os.environ.get("QQ_OUTBOX_MEDIA_KEEP_DAYS",
 ALLOWED_OPENIDS = frozenset(
     s.strip() for s in os.environ.get("QQ_ALLOWED_OPENIDS", "").split(",")
     if s.strip())
+# Proactive (no msg_id) sending: explicit opt-in only, env here or
+# QQ_PROACTIVE=1 in qq-bot.env (read in main()). Default off.
+PROACTIVE_ENABLED = os.environ.get("QQ_PROACTIVE", "0") == "1"
 
 
 def log(msg):
@@ -165,16 +173,30 @@ def load_env_file(path):
     return out
 
 
-def load_credentials(path=None):
-    path = path or os.environ.get(
+def env_file_path(path=None):
+    return path or os.environ.get(
         "QQ_BOT_ENV_FILE", os.path.join(FRONT_HOME, "qq-bot.env"))
-    env = load_env_file(path)
+
+
+def load_env_settings(path=None):
+    """All KEY=VALUE settings from the 0600 env file (credentials plus
+    optional QQ_PROACTIVE / QQ_ALLOWED_OPENIDS, for deployments that
+    cannot edit the systemd unit). Values are never logged."""
+    return load_env_file(env_file_path(path))
+
+
+def credentials_from(env, path=None):
     app_id = env.get("QQ_APP_ID", "")
     secret = env.get("QQ_APP_SECRET", "")
     if not app_id or not secret:
         raise CredentialError(
-            f"{path}: QQ_APP_ID / QQ_APP_SECRET missing or empty")
+            f"{env_file_path(path)}: QQ_APP_ID / QQ_APP_SECRET "
+            "missing or empty")
     return app_id, secret
+
+
+def load_credentials(path=None):
+    return credentials_from(load_env_settings(path), path)
 
 
 # --------------------------------------------------------------------------
@@ -955,11 +977,16 @@ class QQSender:
       - nothing is retried except one token refresh on HTTP 401;
       - an expired passive window is a terminal failure, never
         upgraded to a proactive message;
-      - NEW: per-scene windows (C2C 60 min / group 5 min), a per-msg_id
+      - per-scene windows (C2C 60 min / group 5 min), a per-msg_id
         reply budget checked BEFORE anything is sent, persistent
         msg_seq (SeqLedger), long-text splitting, media upload
         (/files + msg_type 7) with every upload done before the first
-        message, optional native markdown (msg_type 2)."""
+        message, optional native markdown (msg_type 2);
+      - proactive sends ("proactive": true in the outbox file) are a
+        separate, explicit channel: no msg_id/msg_seq, no window or
+        budget, but only when enabled AND the C2C recipient is in the
+        sender allowlist. The api_path is derived from the openid,
+        never taken from the file."""
 
     def __init__(self, http, token_mgr, clock=time.time,
                  reply_window_secs=None, ledger=None,
@@ -968,6 +995,7 @@ class QQSender:
                  max_replies=MAX_REPLIES_PER_MSG,
                  chunk_chars=TEXT_CHUNK_CHARS,
                  markdown=MARKDOWN_ENABLED, upload_roots=None,
+                 proactive=PROACTIVE_ENABLED, allowed_openids=None,
                  log=log):
         self.http = http
         self.tokens = token_mgr
@@ -982,6 +1010,8 @@ class QQSender:
         self.chunk_chars = chunk_chars
         self.markdown = markdown
         self.upload_roots = upload_roots
+        self.proactive = proactive
+        self.allowed_openids = frozenset(allowed_openids or ())
         self.log = log
 
     # -- helpers ---------------------------------------------------------
@@ -1042,38 +1072,43 @@ class QQSender:
                 f"media upload returned no file_info: {str(resp)[:200]}")
         return file_info
 
-    def _send_op(self, reply_block, op):
-        msg_id = reply_block["msg_id"]
-        api_path = reply_block["api_path"]
-
-        def text_body(text, seq):
-            return {"content": text, "msg_type": 0,
-                    "msg_id": msg_id, "msg_seq": seq}
-
-        seq = self.ledger.reserve(msg_id)
+    def _send_op(self, reply_block, op, proactive=False):
+        # Proactive: no msg_id/msg_seq at all (that is what makes it a
+        # proactive message on the platform), and the path is derived
+        # from the validated openid, not read from the outbox file.
+        if proactive:
+            api_path = f"/v2/users/{reply_block['user_openid']}/messages"
+            ref = {}
+        else:
+            msg_id = reply_block["msg_id"]
+            api_path = reply_block["api_path"]
+            ref = {"msg_id": msg_id, "msg_seq": self.ledger.reserve(msg_id)}
         if op["kind"] == "media":
             # msg_type 7: content must be at least one space (documented
             # platform quirk).
             return self._post(api_path, {
                 "msg_type": 7, "content": " ",
-                "media": {"file_info": op["file_info"]},
-                "msg_id": msg_id, "msg_seq": seq})
+                "media": {"file_info": op["file_info"]}, **ref})
         if op["kind"] == "markdown" and self.markdown:
             try:
                 return self._post(api_path, {
                     "msg_type": 2, "markdown": {"content": op["text"]},
-                    "msg_id": msg_id, "msg_seq": seq})
+                    **ref})
             except HttpError as e:
                 # A 4xx is a definite rejection (nothing was delivered),
                 # typically "markdown not permitted": resend once as
                 # plain text, if the reply budget still allows it.
                 if e.status is None or e.status >= 500 or \
-                        self.ledger.used(msg_id) >= self.max_replies:
+                        (not proactive and
+                         self.ledger.used(msg_id) >= self.max_replies):
                     raise
                 self.log(f"QQ_FRONT: markdown rejected (HTTP {e.status}); "
                          "sending as plain text")
-                seq = self.ledger.reserve(msg_id)
-        return self._post(api_path, text_body(op["text"], seq))
+                if not proactive:
+                    ref = {"msg_id": msg_id,
+                           "msg_seq": self.ledger.reserve(msg_id)}
+        return self._post(api_path, {"content": op["text"], "msg_type": 0,
+                                     **ref})
 
     # -- public API ------------------------------------------------------
 
@@ -1082,6 +1117,8 @@ class QQSender:
         "uploads": m}. Raises before sending anything when the window,
         budget, or any media upload fails; raises PartialSendError when
         a send fails after some messages already went out."""
+        if reply.get("proactive"):
+            return self.send_proactive(reply)
         rb = reply["reply"]
         msg_id = rb["msg_id"]
         self.check_window(rb, reply.get("in_reply_to_enqueued_ts"))
@@ -1095,6 +1132,9 @@ class QQSender:
                 f"passive replies are left for this msg_id (limit "
                 f"{self.max_replies}); nothing sent — shorten the reply or "
                 "use fewer media bubbles")
+        return self._send_ops(rb, ops)
+
+    def _send_ops(self, rb, ops, proactive=False):
         uploads = 0
         for op in ops:  # every upload first: a bad file sends nothing
             if op["kind"] == "media":
@@ -1103,7 +1143,7 @@ class QQSender:
         sent = 0
         for op in ops:
             try:
-                self._send_op(rb, op)
+                self._send_op(rb, op, proactive=proactive)
             except Exception as e:
                 if sent == 0:
                     raise
@@ -1112,6 +1152,32 @@ class QQSender:
                     f"{type(e).__name__}: {e}", sent, len(ops))
             sent += 1
         return {"messages_sent": sent, "uploads": uploads}
+
+    def send_proactive(self, reply):
+        """Send one explicit proactive message (no msg_id). Refuses —
+        sending nothing — unless proactive is enabled, the target is a
+        C2C user, and that openid is in the allowlist (an empty
+        allowlist means proactive stays off: it must never be usable
+        to message arbitrary users)."""
+        rb = reply["reply"]
+        if not self.proactive:
+            raise RuntimeError(
+                "proactive message refused: QQ_PROACTIVE is not enabled "
+                "on the front; nothing sent")
+        openid = rb.get("user_openid")
+        if rb.get("target") != "user" or not openid:
+            raise RuntimeError(
+                "proactive message refused: only C2C user targets are "
+                "supported; nothing sent")
+        if openid not in self.allowed_openids:
+            raise RuntimeError(
+                "proactive message refused: recipient is not in "
+                "QQ_ALLOWED_OPENIDS; nothing sent")
+        # Derived routing only; ignore any api_path in the file.
+        rb = {"target": "user", "user_openid": openid,
+              "api_path": f"/v2/users/{openid}/messages"}
+        ops = plan_messages(reply["bubbles"], self.chunk_chars)
+        return self._send_ops(rb, ops, proactive=True)
 
     def send_bubble(self, reply_block, bubble, key, enqueued_at_ts=None):
         """Single-bubble convenience wrapper around send_reply."""
@@ -1312,7 +1378,14 @@ def sd_notify(msg, env=None):
 
 
 def main():
-    app_id, secret = load_credentials()
+    settings = load_env_settings()
+    app_id, secret = credentials_from(settings)
+    # Env wins; qq-bot.env is the fallback for deployments that cannot
+    # edit the systemd unit (no sudo on the front server).
+    allowed = ALLOWED_OPENIDS or frozenset(
+        s.strip() for s in settings.get("QQ_ALLOWED_OPENIDS", "").split(",")
+        if s.strip())
+    proactive = PROACTIVE_ENABLED or settings.get("QQ_PROACTIVE") == "1"
     http = HttpTransport()
     tokens = TokenManager(http, app_id, secret)
     os.makedirs(INBOX_DIR, exist_ok=True)
@@ -1327,19 +1400,21 @@ def main():
     live = Liveness()
     live.beat("gateway")
     live.beat("outbox")
-    sender = QQSender(http, tokens, ledger=SeqLedger(SEQ_LEDGER_PATH))
+    sender = QQSender(http, tokens, ledger=SeqLedger(SEQ_LEDGER_PATH),
+                      proactive=proactive, allowed_openids=allowed)
     stop = threading.Event()
     t_out = threading.Thread(target=outbox_watcher, name="outbox",
                              args=(OUTBOX_DIR, sender, stop),
                              kwargs={"liveness": live}, daemon=True)
     core = QQFrontCore(http, ws_connect, tokens, enqueue,
                        fetch_media=download_attachment, media_dir=MEDIA_DIR,
-                       allowed_openids=ALLOWED_OPENIDS, liveness=live)
+                       allowed_openids=allowed, liveness=live)
     t_gw = threading.Thread(target=core.run, name="gateway", daemon=True)
     t_out.start()
     t_gw.start()
     log("QQ_FRONT: started (enqueue-only; sender allowlist "
-        f"{'ON, %d id(s)' % len(ALLOWED_OPENIDS) if ALLOWED_OPENIDS else 'off'}"
+        f"{'ON, %d id(s)' % len(allowed) if allowed else 'off'}"
+        f"; proactive {'ON (allowlist only)' if proactive else 'off'}"
         f"; markdown {'on' if MARKDOWN_ENABLED else 'off'}"
         f"; watchdog {'systemd' if os.environ.get('NOTIFY_SOCKET') else 'self'})")
     sd_notify("READY=1")
