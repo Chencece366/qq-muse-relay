@@ -84,7 +84,7 @@ tools/setup-qq-env.sh      交互式写入 AppID/AppSecret（0600）
 muse_client/               Muse 侧脚本：fetch_inbox.py / send_reply.py / relay.py
 muse_side/                 Muse hook 与指令模板（见该目录 README）
 systemd/                   qq-front.service 与 env 示例
-tests/                     离线单元测试（117 个，无需网络）
+tests/                     离线单元测试（125 个，无需网络）
 CONTRACT.md                Muse worker 必须遵守的规则（英文版 CONTRACT_EN.md）
 docs/latency.md            延迟实测与分段方法（英文版 latency_EN.md）
 ```

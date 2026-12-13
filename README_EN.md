@@ -84,7 +84,7 @@ tools/setup-qq-env.sh      interactive writer for AppID/AppSecret (0600)
 muse_client/               Muse-side scripts: fetch_inbox.py / send_reply.py / relay.py
 muse_side/                 Muse hook and worker-prompt templates (see that directory's README)
 systemd/                   qq-front.service and env example
-tests/                     offline unit tests (117, no network needed)
+tests/                     offline unit tests (125, no network needed)
 CONTRACT.md                rules the Muse worker must follow (English: CONTRACT_EN.md)
 docs/latency.md            latency measurements and method (English: latency_EN.md)
 ```
