@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qq-muse-relay — your personal AI agent, reachable in QQ</title>
+<meta name="description" content="A reliable relay that brings your personal AI agent into QQ direct messages, through the official QQ bot API.">
+<style>
+  :root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--muted:#9aa7b4;--accent:#38bdf8;--green:#4ade80}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  main{max-width:760px;margin:0 auto;padding:48px 20px 64px}
+  h1{font-size:2.2rem;margin:0 0 8px;letter-spacing:-.02em}
+  .tagline{font-size:1.2rem;color:var(--accent);margin:0 0 20px}
+  h2{font-size:1.3rem;margin:44px 0 14px}
+  p{margin:0 0 14px}
+  .muted{color:var(--muted)}
+  a{color:var(--accent)}
+  .cta{display:inline-block;background:var(--accent);color:#06202e;font-weight:600;text-decoration:none;padding:10px 20px;border-radius:8px;margin:8px 0 4px}
+  .stats{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0 0}
+  .stat{flex:1 1 150px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat b{display:block;font-size:1.35rem}
+  .stat span{color:var(--muted);font-size:.9rem}
+  .arch{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap;margin:16px 0}
+  .box{flex:1 1 180px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .box h3{margin:0 0 6px;font-size:1rem}
+  .box p{margin:0;color:var(--muted);font-size:.92rem}
+  .box.front{border-color:var(--accent)} .box.brain{border-color:var(--green)}
+  .arrow{align-self:center;color:var(--muted);font-size:1.2rem}
+  ol.steps{padding-left:1.3em;margin:0}
+  ol.steps li{margin-bottom:22px}
+  ol.steps h3{margin:0 0 6px;font-size:1.05rem}
+  pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;font-size:.85rem;line-height:1.55}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  figure{margin:0 0 20px}
+  figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:10px;display:block}
+  figcaption{color:var(--muted);font-size:.9rem;margin-top:8px}
+  ul{padding-left:1.3em;margin:0 0 14px}
+  li{margin-bottom:6px}
+  .note{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:14px 16px}
+  footer{margin-top:52px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:.92rem}
+  @media (max-width:560px){h1{font-size:1.8rem}.arrow{transform:rotate(90deg);margin:0 auto}}
+</style>
+</head>
+<body>
+<main>
+  <h1>qq-muse-relay</h1>
+  <p class="tagline">Your personal AI agent, reachable in QQ — reliably.</p>
+  <p>Your agent lives in its own app, but your daily chat lives in QQ. QQ's official bot
+  platform needs a fixed-IP allowlist and an always-on gateway connection, which a personal
+  agent can't hold — and unofficial protocol hacks risk getting your account banned.
+  qq-muse-relay is the boring, official-API way in.</p>
+  <a class="cta" href="https://github.com/Chencece366/qq-muse-relay">View on GitHub</a>
+
+  <div class="stats">
+    <div class="stat"><b>3–8 s</b><span>measured end-to-end latency, enqueue to QQ delivery</span></div>
+    <div class="stat"><b>125</b><span>offline unit tests, all passing</span></div>
+    <div class="stat"><b>0 deps</b><span>front is pure Python standard library (3.9+)</span></div>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="arch">
+    <div class="box"><h3>QQ</h3><p>Official bot API v2. Direct messages in, replies and proactive push out.</p></div>
+    <div class="arrow">→</div>
+    <div class="box front"><h3>Front</h3><p>Always-on server with a fixed IP. Holds the gateway WebSocket, queues messages to disk, sends replies. Never calls an LLM, opens no inbound ports.</p></div>
+    <div class="arrow">→</div>
+    <div class="box brain"><h3>Brain</h3><p>The agent itself (Muse). Pulls the queue over SSH and writes every reply, keeping its memory, goals, and tools.</p></div>
+  </div>
+  <p class="muted">Inbound filenames derive from message IDs, so platform redelivery deduplicates
+  naturally. Outbound replies are claimed by rename before sending and never silently resent;
+  crash leftovers go to <code>failed/</code>. No lost messages, no duplicates, no crossed wires.</p>
+
+  <h2>What you get</h2>
+  <ul>
+    <li><strong>Direct chat with memory</strong> — ask in a QQ DM; the agent answers as itself, same memory and tools. Passive-reply window: 60 minutes.</li>
+    <li><strong>Proactive push</strong> — the agent can message you first with important updates, through an explicit channel separate from passive replies.</li>
+    <li><strong>Allowlist-only</strong> — by default the bot answers its owner, nobody else (<code>QQ_ALLOWED_OPENIDS</code>).</li>
+    <li><strong>Media &amp; voice</strong> — image/video replies, attachments downloaded from QQ's official CDN only, voice messages arrive as transcripts.</li>
+  </ul>
+
+  <h2>Demo</h2>
+  <figure>
+    <img src="img/demo-architecture.jpg" alt="Two-part relay architecture: QQ, front server, agent brain">
+    <figcaption>A two-part relay: an always-on front that only receives and sends, and the agent itself as the brain. (Frame from the demo video.)</figcaption>
+  </figure>
+  <figure>
+    <img src="img/demo-dm.jpg" alt="Direct chat with memory, illustrative chat">
+    <figcaption>Direct chat with memory — illustrative chat; measured latency 3–8 s end to end.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/demo-proactive.jpg" alt="Proactive push to the owner's DM, illustrative chat">
+    <figcaption>Proactive push, allowlist-only, straight to your DM — illustrative chat.</figcaption>
+  </figure>
+
+  <h2>Quickstart — what to install, in order</h2>
+  <p class="muted">You need three things: a QQ bot, one always-on server with a fixed IP
+  (any small VPS), and Muse. Nothing else — the front has zero third-party dependencies.</p>
+  <ol class="steps">
+    <li>
+      <h3>1. Create the bot on the QQ Open Platform</h3>
+      <p>At <a href="https://q.qq.com">q.qq.com</a>, create a bot and note its
+      <strong>AppID</strong> and <strong>AppSecret</strong>. Under development settings,
+      add your front server's <strong>egress IP</strong> to the IP allowlist. Before launch,
+      the bot only works for sandbox members — add yourself and test in a DM.</p>
+    </li>
+    <li>
+      <h3>2. Deploy the front on your always-on server</h3>
+      <p>Linux, Python 3.9+. Clone the repo as a dedicated user, store the credentials
+      (written with 0600 permissions), and run it under systemd:</p>
+      <pre><code>sudo useradd -m qqfront &amp;&amp; sudo -iu qqfront
+git clone https://github.com/Chencece366/qq-muse-relay.git ~/qq-muse-relay
+FRONT_HOME=~/messaging-front ~/qq-muse-relay/tools/setup-qq-env.sh
+exit
+sudo cp ~qqfront/qq-muse-relay/systemd/qq-front.service /etc/systemd/system/
+# edit user/paths as needed; strongly recommended:
+#   Environment=QQ_ALLOWED_OPENIDS=&lt;your openid&gt;
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now qq-front
+journalctl -u qq-front -f   # expect "gateway session ready"</code></pre>
+    </li>
+    <li>
+      <h3>3. Connect the Muse side over SSH</h3>
+      <p>Generate a dedicated SSH key in Muse and add the public key to the
+      <code>qqfront</code> user's <code>authorized_keys</code> on the front server.
+      Put this repo on the Muse side, point it at the front, and pull the queue:</p>
+      <pre><code>export RELAY_HOST=&lt;front server&gt; RELAY_PORT=22 RELAY_USER=qqfront
+export RELAY_KEY=~/.ssh/id_ed25519_qqfront
+python3 muse_client/fetch_inbox.py --wait 25
+python3 muse_client/send_reply.py --qq BURST.json "your reply"</code></pre>
+      <p class="muted">Then configure the Muse hook to long-poll for new messages
+      (example in <code>muse_side/</code>). Full details, configuration reference, and
+      known limitations are in the
+      <a href="https://github.com/Chencece366/qq-muse-relay#readme">README</a>.</p>
+    </li>
+  </ol>
+
+  <h2>Honest status</h2>
+  <div class="note">
+    <p style="margin:0">The core relay was built and put into daily personal use
+    <strong>before</strong> Merry Shipmas (end-to-end verified 2026-12-11, including
+    proactive push). Shipmas week is the public release: open source, bilingual docs,
+    this page, a demo, and onboarding for the first external users. We disclose the
+    pre-existing core rather than pretending it was built from scratch in 7 days.</p>
+  </div>
+
+  <footer>
+    <p>MIT licensed · <a href="https://github.com/Chencece366/qq-muse-relay">github.com/Chencece366/qq-muse-relay</a>
+    · Built for <a href="https://app.merryshipmas.com/ms/project?project=qq-muse-relay">Merry Shipmas Online</a></p>
+  </footer>
+</main>
+</body>
+</html>
