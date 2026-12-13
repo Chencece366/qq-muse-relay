@@ -36,7 +36,7 @@ Connect a **QQ official bot** to **Muse**. An always-on server only receives and
 ## Features
 
 **Receiving**
-- Handles direct messages (C2C) and group messages that @ the bot.
+- Handles direct messages (C2C), plus allowlist-only proactive notifications.
 - QQ gateway client is a stdlib WebSocket implementation:
   - A heartbeat that is never acknowledged marks the connection dead and triggers an immediate reconnect.
   - After a drop it tries Resume first, then falls back to a fresh Identify.
@@ -52,7 +52,7 @@ Connect a **QQ official bot** to **Muse**. An always-on server only receives and
 **Replying**
 - Passive replies carrying the original `msg_id`.
   - `msg_seq` is persisted, so it is never reused, even across restarts.
-- Passive-reply windows per scene: 60 min for direct messages, 5 min for groups.
+- Passive-reply window: 60 min for direct messages; proactive messages are a separate, allowlist-only channel.
   - An expired window is a failure — the reply is **never** silently turned into a proactive message.
 - At most 4 replies per user message (configurable). The limit is checked before sending; if a reply would exceed it, nothing is sent at all.
 - Long text is split automatically at paragraph and sentence boundaries.
@@ -138,7 +138,7 @@ To find your openid: leave the allowlist off, send the bot a message and let Mus
 | `FRONT_HOME` | `~/messaging-front` | runtime dir: inbox / outbox / media / state |
 | `QQ_BOT_ENV_FILE` | `$FRONT_HOME/qq-bot.env` | AppID/AppSecret file, must be 0600 |
 | `QQ_ALLOWED_OPENIDS` | empty (no filter) | sender allowlist, comma-separated |
-| `QQ_REPLY_WINDOW_C2C_SECS` / `_GROUP_SECS` | 3600 / 300 | passive-reply windows |
+| `QQ_REPLY_WINDOW_C2C_SECS` | 3600 | direct-message passive-reply window |
 | `QQ_MAX_REPLIES_PER_MSG` | 4 | max replies per user message |
 | `QQ_TEXT_CHUNK_CHARS` | 1800 | long-text split length |
 | `QQ_MARKDOWN` | 0 | 1 = send native markdown (needs platform permission) |

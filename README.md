@@ -35,7 +35,7 @@
 ## 特性
 
 **收消息**
-- 支持私聊（C2C）和群里 @机器人 的消息。
+- 支持私聊（C2C）消息，以及白名单限定的主动推送。
 - QQ 网关是自己用标准库实现的 WebSocket：
   - 心跳没收到确认就判定连接已死，立即重连。
   - 断线后优先 Resume 续上会话，失败再重新 Identify。
@@ -51,7 +51,7 @@
 **发回复**
 - 用被动回复：带原消息的 `msg_id`。
   - `msg_seq` 落盘保存，重启后也不会重复使用。
-- 被动回复窗口按场景区分：私聊 60 分钟，群聊 5 分钟。
+- 被动回复窗口：私聊 60 分钟；主动推送为独立通道，仅限白名单私聊。
   - 窗口过期就判定失败，**不会**偷偷改成主动消息。
 - 主动消息是独立的显式通道（2026-12-11）：outbox 文件带 `"proactive": true` 时不带 `msg_id` 发送，无窗口/条数限制，但前端必须开启 `QQ_PROACTIVE=1`（环境变量或 `qq-bot.env`），且只发给 `QQ_ALLOWED_OPENIDS` 白名单内的私聊用户；Muse 侧用 `muse_side/qq-relay-proactive.py "正文"` 发送。主动消息有平台独立额度和权限，用户可在客户端关闭。
 - 每条用户消息最多回复 4 条（可配置），发送前就检查，超出则整条回复一个字也不发。
@@ -138,7 +138,7 @@ journalctl -u qq-front -f       # 应看到 "gateway session ready"
 | `FRONT_HOME` | `~/messaging-front` | 运行目录：inbox / outbox / media / state |
 | `QQ_BOT_ENV_FILE` | `$FRONT_HOME/qq-bot.env` | AppID/AppSecret 文件，必须是 0600 |
 | `QQ_ALLOWED_OPENIDS` | 空（不过滤） | 发件人白名单，逗号分隔 |
-| `QQ_REPLY_WINDOW_C2C_SECS` / `_GROUP_SECS` | 3600 / 300 | 被动回复窗口 |
+| `QQ_REPLY_WINDOW_C2C_SECS` | 3600 | 私聊被动回复窗口 |
 | `QQ_MAX_REPLIES_PER_MSG` | 4 | 每条消息最多回复几条 |
 | `QQ_TEXT_CHUNK_CHARS` | 1800 | 长文本拆分长度 |
 | `QQ_MARKDOWN` | 0 | 1 = 用原生 markdown 发送（需平台开通） |
